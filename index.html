@@ -1,0 +1,472 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>180-Day ITC Calculator</title>
+<meta name="claude:search" content="A personal GST tool that reads a creditor ledger from Excel or CSV and works out Rule 37 ITC reversal for bills unpaid beyond 180 days and Section 50 interest on bills paid late. Payments are matched to bills oldest-first, and the results show per supplier and per bill. A styled Excel audit workbook can be downloaded. It works like an ITC interest calculator or a 180-days creditor ageing sheet.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Libre+Franklin:wght@400;500;600;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a working auditor's tool — exact, calm, newspaper-desk clarity.
+   IDEA: an audit working paper: ledger in, ruled figures out.
+   PICTURE: the live result panel — interest and reversal set large beside the inputs.
+   COLOUR and TYPE: pale pink ground, ink, teal for paid, claret for money due; Libre Franklin.
+   LAYOUT: title band, inputs | result panel, then supplier table, bill detail, method. */
+:root{color-scheme:light dark;--bg:light-dark(#ffe3dc,#1c1512);--card:light-dark(#fff7f4,#271d19);--ink:light-dark(#1a1817,#f3e9e4);--mute:light-dark(#5f5753,#b9aaa3);--rule:light-dark(#e9c7bd,#3d2f29);--teal:light-dark(#0d7680,#4fb3bc);--claret:light-dark(#990f3d,#ff7a9c);--amber:light-dark(#a45a00,#f0b35a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Libre Franklin",system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(24px,4vw,56px) max(5vw,16px)}.wrap{max-width:1240px;margin:0 auto}
+h1,h2{font-weight:800;line-height:1.08;text-wrap:balance;margin:0}h2{font-size:clamp(22px,2.6vw,28px);margin-bottom:12px}
+.mute{color:var(--mute)}.small{font-size:13.5px}
+input,select,textarea,button{font:inherit;font-size:16px;color:var(--ink)}
+input,select,textarea{background:var(--card);border:1px solid var(--rule);border-radius:6px;padding:9px 10px;min-height:44px;width:100%}
+button{min-height:44px;border-radius:6px;border:1px solid var(--ink);background:transparent;padding:8px 16px;cursor:pointer;font-weight:600}
+button.go{background:var(--teal);border-color:var(--teal);color:#fff}button:disabled{opacity:.45;cursor:default}
+:focus-visible{outline:3px solid var(--teal);outline-offset:2px}
+pre,.scroll{overflow-x:auto}html{scroll-padding-top:72px}
+table{border-collapse:collapse;width:100%;font-size:14.5px}th,td{padding:7px 9px;border-bottom:1px solid var(--rule);text-align:left;vertical-align:top}
+th{font-weight:600;font-size:13.5px;color:var(--mute);white-space:nowrap}td.n,th.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.red{color:var(--claret);font-weight:600}.ok{color:var(--teal)}.warn{color:var(--amber)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mute)}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<style>
+.top{border-bottom:2px solid var(--ink)}.top .wrap{display:grid;gap:18px;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);align-items:end}
+.top h1{font-size:clamp(30px,4.4vw,48px)}.tag{display:inline-block;background:var(--claret);color:#fff;font-weight:600;font-size:13px;padding:3px 9px;border-radius:3px;margin-bottom:12px}
+.who{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.who label{font-size:13px;color:var(--mute)}
+@media(max-width:820px){.top .wrap{grid-template-columns:minmax(0,1fr)}.who{grid-template-columns:minmax(0,1fr)}}
+</style>
+<header class="band top"><div class="wrap">
+  <div><span class="tag">Rule 37 · Section 50 · CGST Act 2017</span>
+  <h1>180-day ITC reversal and interest calculator</h1>
+  <p class="mute" style="margin:10px 0 0;max-width:62ch">Upload a creditor ledger. Payments are matched to bills oldest-first, then each bill shows whether it was paid within 180 days, paid late (interest) or still unpaid (ITC reversal). The file is read in your browser only and is not uploaded anywhere.</p></div>
+  <div class="who">
+    <div><label for="pUnit">Audited unit</label><input id="pUnit" placeholder="Unit name"></div>
+    <div><label for="pBy">Prepared by</label><input id="pBy" placeholder="Your name"></div>
+    <div><label for="pPeriod">Audit period</label><input id="pPeriod" placeholder="2020-21 to 2024-25"></div>
+  </div>
+</div></header>
+
+<style>
+.main .wrap{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(18px,3vw,40px)}
+@media(max-width:900px){.main .wrap{grid-template-columns:minmax(0,1fr)}}
+.step{margin-bottom:22px}.step h3{font-size:17px;margin:0 0 8px;font-weight:800}
+.drop{border:2px dashed var(--rule);border-radius:10px;padding:24px;text-align:center;background:var(--card);cursor:pointer}
+.drop.on{border-color:var(--teal)}.drop b{display:block;font-size:18px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}.chips button{min-height:36px;padding:4px 10px;font-size:14px;border-color:var(--rule);font-weight:500}
+.chips button.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.g2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.g2 label{font-size:13.5px;color:var(--mute);display:block;margin-bottom:3px}
+details{border-top:1px solid var(--rule);padding:10px 0}summary{cursor:pointer;font-weight:600;min-height:32px}
+.panel{background:var(--ink);color:var(--bg);border-radius:12px;padding:clamp(20px,3vw,34px);align-self:start;position:relative}
+.panel h2{color:var(--bg);font-size:18px;margin-bottom:16px}
+.big{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px;border-bottom:1px solid color-mix(in srgb,var(--bg) 25%,transparent);padding-bottom:18px;margin-bottom:16px}
+.big .v{font-size:clamp(28px,4vw,44px);font-weight:800;line-height:1.05;font-variant-numeric:tabular-nums;white-space:nowrap}
+.big .l{font-size:14px;opacity:.75}
+.kv{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px 16px}.kv .v{font-size:22px;font-weight:800}.kv .l{font-size:13px;opacity:.75}
+.bar{height:10px;border-radius:5px;display:flex;overflow:hidden;margin:18px 0 6px;background:color-mix(in srgb,var(--bg) 20%,transparent)}
+.bar i{display:block;height:100%}.legend{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px;opacity:.85}.legend span::before{content:"";display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;background:var(--c)}
+.acts{display:flex;flex-wrap:wrap;gap:8px;margin-top:20px}.panel button{border-color:var(--bg);color:var(--bg)}.panel button.go{background:var(--bg);color:var(--ink)}
+.msg{font-size:14px;margin-top:10px;min-height:1.4em}
+.warns{margin:8px 0 0;padding-left:18px;font-size:14px}
+</style>
+<main class="band main"><div class="wrap">
+ <section>
+  <div class="step"><h3>1. Ledger file</h3>
+   <div class="drop" id="drop" tabindex="0" role="button" aria-label="Choose ledger file"><b id="dropT">Drop Excel or CSV here, or click to choose</b>
+    <span class="mute small">Needs columns Date, Debit, Credit. Supplier, Particulars and GST rate are used when present. Without a Supplier column, each sheet is taken as one party.</span></div>
+   <input type="file" id="file" accept=".xlsx,.xls,.xlsm,.csv" hidden>
+   <div class="chips"><button id="sampleBtn" type="button">Try sample data</button><button id="sampleDl" type="button">Download sample format</button></div>
+  </div>
+  <div class="step"><h3>2. Dates</h3>
+   <div class="g2">
+    <div><label for="cut">Cut-off (bills up to)</label><input type="date" id="cut" value="2025-03-31"></div>
+    <div><label for="asOn">Payments checked up to</label><input type="date" id="asOn"></div>
+   </div>
+   <div class="chips" id="fy"></div>
+   <p class="mute small" style="margin:0">Only bills dated on or before the cut-off are examined. Payments after the cut-off are still matched, so late payments get interest and balances still unpaid get reversal. The second date defaults to the last date in the file.</p>
+  </div>
+  <div class="step"><h3>3. Interest</h3>
+   <div class="g2">
+    <div><label for="rate">Interest rate (% p.a.)</label><input type="number" id="rate" value="18" step="0.01" min="0"></div>
+    <div><label for="from">Interest runs from</label><select id="from"><option value="inv">Bill date (date ITC availed)</option><option value="d180">Day after 180 days</option></select></div>
+    <div><label for="defRate">GST rate if none found (%)</label><input type="number" id="defRate" value="18" step="0.01" min="0"></div>
+    <div><label for="unpInt">Interest on unpaid bills</label><select id="unpInt"><option value="no">No, reversal only</option><option value="yes">Yes, up to the date above</option></select></div>
+   </div>
+  </div>
+  <details><summary>Supplier GST rates from GSTR-2A (optional)</summary>
+   <p class="mute small">Paste from Excel: supplier name, then either the rate, or the taxable value and the tax. With mixed rates, the average is total tax ÷ total taxable value. These rates are used for bills that have no rate in the ledger.</p>
+   <textarea id="rates" rows="5" placeholder="ABC Traders	18&#10;XYZ Steels	2450000	441000"></textarea>
+  </details>
+  <details><summary>Sheet and row options</summary>
+   <div class="g2" style="margin-top:6px">
+    <div><label for="sheetSel">Sheets to read</label><select id="sheetSel"><option value="">All sheets</option></select></div>
+    <div><label for="supSheets">Supplier sheets in Excel</label><select id="supSheets"><option value="flag">Only flagged suppliers</option><option value="all">All suppliers</option><option value="none">None</option></select></div>
+   </div>
+  </details>
+ </section>
+
+ <section class="panel" aria-live="polite">
+  <h2 id="pTitle">Result</h2>
+  <div class="big">
+   <div><div class="v" id="tInt">₹0</div><div class="l">Interest payable (Sec 50)</div></div>
+   <div><div class="v" id="tRev">₹0</div><div class="l">ITC to reverse (Rule 37)</div></div>
+  </div>
+  <div class="kv">
+   <div><div class="v" id="tLate">0</div><div class="l">Bills paid late</div></div>
+   <div><div class="v" id="tUnp">0</div><div class="l">Bills unpaid &gt; 180 days</div></div>
+   <div><div class="v" id="tSup">0 / 0</div><div class="l">Suppliers flagged / total</div></div>
+   <div><div class="v" id="tItc">₹0</div><div class="l">ITC on late payments</div></div>
+   <div><div class="v" id="tPur">₹0</div><div class="l">Purchases examined</div></div>
+   <div><div class="v" id="tRows">0</div><div class="l">Ledger rows read</div></div>
+  </div>
+  <div class="bar" id="bar"></div>
+  <div class="legend"><span style="--c:#4fb3bc">Paid within 180 days</span><span style="--c:#f0b35a">Paid late</span><span style="--c:#ff7a9c">Unpaid &gt; 180 days</span><span style="--c:#9a8f8a">Unpaid, not yet due</span></div>
+  <div class="acts"><button class="go" id="xl" disabled>Download Excel report</button><button id="csv" disabled>Download CSV</button></div>
+  <div class="msg" id="msg">Choose a ledger file or try the sample data.</div>
+  <ul class="warns" id="warns"></ul>
+ </section>
+</div></main>
+
+<style>.sec{border-top:2px solid var(--ink)}.filt{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px}.filt>*{width:auto;flex:1 1 200px}
+tbody tr.click{cursor:pointer}tbody tr.click:hover{background:var(--card)}.empty{padding:20px 0}</style>
+<section class="band sec"><div class="wrap">
+ <h2>Supplier summary</h2>
+ <p class="mute small" style="margin-top:-4px">Click a supplier to see its bills. A GST rate in red means no rate was found and the default was used.</p>
+ <div class="scroll"><table class="stack" id="supT"><thead><tr><th>Supplier</th><th class="n">GST %</th><th class="n">Purchases</th><th class="n">Paid in 180 days</th><th class="n">Paid late</th><th class="n">Interest</th><th class="n">Unpaid &gt; 180</th><th class="n">ITC reversal</th></tr></thead><tbody><tr><td colspan="8" class="mute empty">No data yet.</td></tr></tbody></table></div>
+</div></section>
+
+<section class="band sec" id="bills"><div class="wrap">
+ <h2>Bill-wise allocation</h2>
+ <div class="filt"><select id="fSup" aria-label="Supplier"><option value="">All suppliers</option></select>
+  <select id="fSt" aria-label="Status"><option value="">All statuses</option><option value="late">Paid late (interest)</option><option value="rev">Unpaid &gt; 180 days (reversal)</option><option value="ok">Paid within 180 days</option><option value="nd">Unpaid, not yet due</option></select></div>
+ <div class="scroll"><table class="stack" id="detT"><thead><tr><th>Supplier</th><th>Bill date</th><th>Particulars</th><th class="n">Bill amount</th><th class="n">Portion</th><th>Paid on</th><th class="n">Days</th><th class="n">GST %</th><th class="n">ITC</th><th class="n">Int. days</th><th class="n">Interest</th><th>Status</th></tr></thead><tbody><tr><td colspan="12" class="mute empty">No data yet.</td></tr></tbody></table></div>
+ <p class="mute small" id="detNote"></p>
+</div></section>
+
+<section class="band sec"><div class="wrap">
+ <details><summary>Rows read from the file (first 200 after sorting)</summary>
+  <div class="scroll"><table id="prevT"><thead><tr><th>Supplier</th><th>Date</th><th>Particulars</th><th class="n">Debit (paid)</th><th class="n">Credit (bill)</th><th class="n">GST %</th><th>Treatment</th></tr></thead><tbody></tbody></table></div>
+ </details>
+ <details><summary>How the calculation works</summary>
+  <ul class="small" style="max-width:80ch">
+   <li>Credit rows are bills (purchases) and debit rows are payments. Debit notes, TDS and journal debits also reduce the balance, the same way they do in the ledger.</li>
+   <li>Only the first opening balance of each supplier is used. A credit opening balance is an old bill, and a debit opening balance is an advance. Later years' opening balances and all closing balances are ignored.</li>
+   <li>Each payment clears the oldest unpaid bill first (FIFO). If a payment is more than what is due, the extra is held as an advance for the next bills.</li>
+   <li>A portion paid more than 180 days after the bill date gets interest: ITC on that portion × rate × days ÷ 365. ITC = portion × GST% ÷ (100 + GST%).</li>
+   <li>A portion still unpaid on the "payments checked up to" date, and more than 180 days old by then, is ITC to reverse.</li>
+   <li>GST rate order: the bill's own rate column, then the GSTR-2A rates pasted above, then the supplier's average from its rated bills, then the default (shown in red).</li>
+  </ul>
+ </details>
+ <p class="mute small">Your name, unit and settings are remembered in this browser only.</p>
+</div></section>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
+<script>
+{
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const inr=(v,d=0)=>'₹'+Number(v||0).toLocaleString('en-IN',{minimumFractionDigits:d,maximumFractionDigits:d});
+const num=(v,d=2)=>Number(v||0).toLocaleString('en-IN',{minimumFractionDigits:d,maximumFractionDigits:d});
+const r2=v=>Math.round((v+Number.EPSILON)*100)/100;
+const DAY=864e5, MON={jan:0,feb:1,mar:2,apr:3,may:4,jun:5,jul:6,aug:7,sep:8,oct:9,nov:10,dec:11};
+const ds=d=>d==null?'':new Date(d*DAY).toISOString().slice(0,10).split('-').reverse().join('/');
+const iso2day=s=>{const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(s||'');return m?Date.UTC(+m[1],m[2]-1,+m[3])/DAY:null};
+const day2iso=d=>new Date(d*DAY).toISOString().slice(0,10);
+const st={rows:[],file:'',sheets:[],wb:null,res:null};
+
+/* ---------- remembered settings ---------- */
+const keep=['pUnit','pBy','pPeriod','cut','rate','from','defRate','unpInt','rates','supSheets'];
+try{const p=JSON.parse(localStorage.getItem('itc180')||'{}');keep.forEach(k=>{if(p[k]!=null)$('#'+k).value=p[k]})}catch(e){}
+const save=()=>{try{const p={};keep.forEach(k=>p[k]=$('#'+k).value);localStorage.setItem('itc180',JSON.stringify(p))}catch(e){}};
+
+/* ---------- FY chips ---------- */
+const fyBox=$('#fy');
+for(let y=2020;y<=2025;y++){const b=document.createElement('button');b.type='button';b.textContent=`FY ${y}-${String(y+1).slice(2)}`;b.dataset.d=`${y+1}-03-31`;b.onclick=()=>{$('#cut').value=b.dataset.d;run()};fyBox.appendChild(b)}
+const markFy=()=>fyBox.querySelectorAll('button').forEach(b=>b.classList.toggle('on',b.dataset.d===$('#cut').value));
+
+/* ---------- parsing ---------- */
+function toDay(v){
+  if(v==null||v==='')return null;
+  if(typeof v==='number'){return v>20000&&v<80000?Math.floor(v)-25569:null}
+  const s=String(v).trim();let m;
+  if(/^\d{5}(\.\d+)?$/.test(s))return toDay(+s);
+  if(m=/^(\d{4})[-\/.](\d{1,2})[-\/.](\d{1,2})/.exec(s))return Date.UTC(+m[1],m[2]-1,+m[3])/DAY;
+  if(m=/^(\d{1,2})[-\/.](\d{1,2})[-\/.](\d{2,4})/.exec(s)){let y=+m[3];if(y<100)y+=2000;return Date.UTC(y,m[2]-1,+m[1])/DAY}
+  if(m=/^(\d{1,2})[-\s.]*([A-Za-z]{3})[A-Za-z]*[-\s.,]*(\d{2,4})/.exec(s)){const mo=MON[m[2].toLowerCase()];if(mo==null)return null;let y=+m[3];if(y<100)y+=2000;return Date.UTC(y,mo,+m[1])/DAY}
+  return null;
+}
+function toAmt(v){
+  if(typeof v==='number')return v;if(v==null)return 0;
+  let s=String(v).trim();if(!s)return 0;const neg=/^\(.*\)$/.test(s)||/^-/.test(s);
+  s=s.replace(/[^0-9.]/g,'');const n=parseFloat(s);return isNaN(n)?0:(neg?-n:n);
+}
+function toRate(v){
+  if(v==null||v==='')return null;let n=typeof v==='number'?v:parseFloat(String(v).replace(/[^0-9.]/g,''));
+  if(isNaN(n))return null;if(n>0&&n<1)n*=100;return n>=0&&n<=40?n:null;
+}
+const H=s=>String(s??'').toLowerCase().replace(/[^a-z%]/g,'');
+function findCols(aoa){
+  for(let r=0;r<Math.min(aoa.length,40);r++){
+    const c={};aoa[r].forEach((v,i)=>{const h=H(v);if(!h)return;
+      if(c.date==null&&h.includes('date'))c.date=i;
+      else if(c.dr==null&&(h.startsWith('debit')||h==='dr'||h.startsWith('dr')&&h.length<5))c.dr=i;
+      else if(c.cr==null&&(h.startsWith('credit')||h==='cr'||h.startsWith('cr')&&h.length<5))c.cr=i;
+      else if(c.rate==null&&(h.includes('rate')||h.includes('%')))c.rate=i;
+      else if(c.sup==null&&/supplier|party|vendor|creditor|ledgername|^name/.test(h))c.sup=i;
+      else if(c.part==null&&/particular|narration|description|remark/.test(h))c.part=i;});
+    if(c.date!=null&&(c.dr!=null||c.cr!=null))return{row:r,...c};
+  }
+  return null;
+}
+function parseWb(wb,only){
+  const rows=[],warn=[];let idx=0;
+  for(const name of wb.SheetNames){
+    if(only&&name!==only)continue;
+    const aoa=XLSX.utils.sheet_to_json(wb.Sheets[name],{header:1,raw:true,defval:''});
+    const c=findCols(aoa);if(!c){if(aoa.length)warn.push(`Sheet "${name}" skipped: no Date + Debit/Credit header found.`);continue}
+    let lastSup='';
+    for(let r=c.row+1;r<aoa.length;r++){
+      const a=aoa[r];if(!a||a.every(v=>v===''))continue;
+      let sup=c.sup!=null?String(a[c.sup]??'').trim():name;if(c.sup!=null){if(sup)lastSup=sup;else sup=lastSup}
+      rows.push({i:idx++,sheet:name,sup:sup||name,day:toDay(a[c.date]),part:c.part!=null?String(a[c.part]??'').trim():'',dr:toAmt(a[c.dr]),cr:toAmt(a[c.cr]),rate:c.rate!=null?toRate(a[c.rate]):null});
+    }
+  }
+  return{rows,warn};
+}
+
+/* ---------- rate table ---------- */
+const nk=s=>String(s).toLowerCase().replace(/\bm\/s\b/g,'').replace(/[^a-z0-9]/g,'');
+function rateTable(){
+  const m=new Map();
+  for(const line of $('#rates').value.split(/\r?\n/)){
+    if(!line.trim())continue;const cells=line.includes('\t')?line.split('\t'):line.split(/,(?=\s*[^\d\s])|,\s*(?=\d)/);
+    const name=[],nums=[];cells.forEach(x=>{const t=x.trim();if(!t)return;const n=parseFloat(t.replace(/[,%₹\s]/g,''));if(/^[\d,.%₹\s]+$/.test(t)&&!isNaN(n))nums.push(n);else name.push(t)});
+    if(!name.length||!nums.length)continue;const k=nk(name.join(' '));
+    if(nums.length>=2){const o=m.get(k)||{tx:0,tv:0};o.tv+=nums[nums.length-2];o.tx+=nums[nums.length-1];m.set(k,o)}
+    else m.set(k,{r:toRate(nums[0])});
+  }
+  const out=new Map();m.forEach((o,k)=>out.set(k,o.r!=null?o.r:(o.tv?o.tx/o.tv*100:null)));return out;
+}
+
+/* ---------- engine ---------- */
+function compute(){
+  const cut=iso2day($('#cut').value), irate=+$('#rate').value||0, from=$('#from').value, def=+$('#defRate').value||0, unpInt=$('#unpInt').value==='yes';
+  const rt=rateTable();
+  const groups=new Map();for(const r of st.rows){const k=nk(r.sup)||r.sup;if(!groups.has(k))groups.set(k,{name:r.sup,rows:[]});groups.get(k).rows.push(r)}
+  let maxDay=null;st.rows.forEach(r=>{if(r.day!=null&&(maxDay==null||r.day>maxDay))maxDay=r.day});
+  let asOn=iso2day($('#asOn').value);if(asOn==null)asOn=maxDay;
+  const sups=[],bills=[],preview=[],warn=[];let skipped=0,ignOpen=0,closing=0;
+  for(const [k,g] of groups){
+    const items=[];let firstOpen=false;const dated=g.rows.filter(r=>r.day!=null).map(r=>r.day);const minDay=dated.length?Math.min(...dated):null;
+    for(const r of g.rows){
+      const p=r.part.toLowerCase();let t;
+      if(/closing\s*bal/.test(p)){t='Closing balance - ignored';closing++}
+      else if(/opening\s*bal/.test(p)){if(!firstOpen){firstOpen=true;t='First opening balance - used'}else{t='Later opening balance - ignored';ignOpen++}}
+      else if(r.day==null){t='No date - skipped';if(r.dr||r.cr)skipped++}
+      else if(!r.dr&&!r.cr)t='Zero - skipped';
+      else t=r.cr>0&&r.dr>0?'Bill and payment':r.cr>0?'Bill':r.dr>0?'Payment':r.cr<0?'Negative credit - treated as payment':'Negative debit - treated as bill';
+      const use=/used|^bill|^payment|treated/i.test(t);
+      const day=r.day??(t.includes('First opening')?minDay:null);
+      preview.push({sup:g.name,day,part:r.part,dr:r.dr,cr:r.cr,rate:r.rate,t});
+      if(!use||day==null)continue;
+      const cr=(r.cr>0?r.cr:0)+(r.dr<0?-r.dr:0), dr=(r.dr>0?r.dr:0)+(r.cr<0?-r.cr:0);
+      const open=t.includes('opening');
+      if(cr)items.push({k:open?0:1,day,amt:cr,part:r.part||'Bill',rate:r.rate,i:r.i,open});
+      if(dr)items.push({k:open?0:2,day,amt:dr,part:r.part||'Payment',i:r.i,pay:true,open});
+    }
+    items.sort((a,b)=>a.day-b.day||a.k-b.k||a.i-b.i);
+    // supplier rate
+    let srate=null,src='';const tr=rt.get(k);
+    const rated=items.filter(x=>!x.pay&&x.rate!=null);
+    if(tr!=null){srate=tr;src='GSTR-2A'}
+    else if(rated.length){let tx=0,tv=0;rated.forEach(x=>{tv+=x.amt*100/(100+x.rate);tx+=x.amt*x.rate/(100+x.rate)});srate=tv?tx/tv*100:null;src='Ledger average'}
+    const flagDef=srate==null;if(flagDef){srate=def;src='Default'}
+    // FIFO
+    const q=[],adv=[],myBills=[];
+    for(const x of items){
+      if(x.pay){let left=x.amt;while(left>0.004&&q.length){const b=q[0];const take=Math.min(left,b.rem);b.portions.push({pay:x.day,amt:take,ref:x.part});b.rem-=take;left-=take;if(b.rem<=0.004)q.shift()}if(left>0.004)adv.push({day:x.day,rem:left,ref:x.part});continue}
+      const rate=x.rate!=null?x.rate:srate, rsrc=x.rate!=null?'Ledger':src;
+      const b={sup:g.name,day:x.day,part:x.part,amt:x.amt,rem:x.amt,rate,rsrc,def:x.rate==null&&flagDef,portions:[],open:x.open};
+      while(b.rem>0.004&&adv.length){const a=adv[0];const take=Math.min(a.rem,b.rem);b.portions.push({pay:a.day,amt:take,ref:a.ref+' (advance)'});b.rem-=take;a.rem-=take;if(a.rem<=0.004)adv.shift()}
+      if(b.rem>0.004)q.push(b);myBills.push(b);
+    }
+    // evaluate bills in scope
+    const s={name:g.name,rate:srate,src,def:flagDef,pur:0,ok:0,late:0,lateItc:0,int:0,unp:0,rev:0,nd:0,nLate:0,nUnp:0};
+    for(const b of myBills){
+      if(cut!=null&&b.day>cut)continue;
+      s.pur+=b.amt;const f=b.rate/(100+b.rate);const lines=[];
+      for(const p of b.portions){
+        const days=p.pay-b.day;const late=days>180;
+        const itc=p.amt*f;let idays=0,int=0;
+        if(late){idays=from==='inv'?days:days-180;int=itc*irate/100*idays/365;s.late+=p.amt;s.lateItc+=itc;s.int+=int}else s.ok+=p.amt;
+        lines.push({...b,portion:p.amt,pay:p.pay,ref:p.ref,days:Math.max(days,0),itc,idays,int,st:late?'late':'ok'});
+      }
+      if(b.rem>0.004){
+        const age=asOn!=null?asOn-b.day:0;const itc=b.rem*f;
+        if(age>180){let idays=0,int=0;if(unpInt){idays=from==='inv'?age:age-180;int=itc*irate/100*idays/365;s.int+=int}
+          s.unp+=b.rem;s.rev+=itc;lines.push({...b,portion:b.rem,pay:null,ref:'',days:age,itc,idays,int,st:'rev'})}
+        else{s.nd+=b.rem;lines.push({...b,portion:b.rem,pay:null,ref:'',days:Math.max(age,0),itc,idays:0,int:0,st:'nd'})}
+      }
+      if(lines.some(l=>l.st==='late'))s.nLate++;if(lines.some(l=>l.st==='rev'))s.nUnp++;
+      bills.push(...lines);
+    }
+    s.flag=s.int>0.004||s.rev>0.004;s.items=items;
+    sups.push(s);
+  }
+  if(skipped)warn.push(`${skipped} row(s) with an amount but no readable date were skipped.`);
+  if(ignOpen)warn.push(`${ignOpen} later-year opening balance row(s) ignored.`);
+  if(closing)warn.push(`${closing} closing balance row(s) ignored.`);
+  const defs=sups.filter(s=>s.def&&s.pur>0).length;if(defs)warn.push(`${defs} supplier(s) had no GST rate, so ${def}% was used (shown in red).`);
+  sups.sort((a,b)=>(b.int+b.rev)-(a.int+a.rev)||a.name.localeCompare(b.name));
+  preview.sort((a,b)=>a.sup.localeCompare(b.sup)||(a.day??0)-(b.day??0));
+  return{sups,bills,preview,warn,cut,asOn,irate,from,def,unpInt};
+}
+
+/* ---------- render ---------- */
+const SL={ok:['Paid within 180 days','ok'],late:['Paid late - interest','warn'],rev:['Unpaid > 180 days - reverse ITC','red'],nd:['Unpaid, not yet 180 days','mute']};
+function render(){
+  const R=st.res;if(!R)return;const S=R.sups;
+  const tot=k=>S.reduce((a,s)=>a+s[k],0);
+  $('#tInt').textContent=inr(tot('int'));$('#tRev').textContent=inr(tot('rev'));
+  $('#tLate').textContent=tot('nLate').toLocaleString('en-IN');$('#tUnp').textContent=tot('nUnp').toLocaleString('en-IN');
+  $('#tSup').textContent=`${S.filter(s=>s.flag).length} / ${S.length}`;$('#tItc').textContent=inr(tot('lateItc'));
+  $('#tPur').textContent=inr(tot('pur'));$('#tRows').textContent=st.rows.length.toLocaleString('en-IN');
+  const parts=[['ok','#4fb3bc'],['late','#f0b35a'],['unp','#ff7a9c'],['nd','#9a8f8a']],sum=parts.reduce((a,[k])=>a+tot(k),0)||1;
+  $('#bar').innerHTML=parts.map(([k,c])=>`<i style="width:${tot(k)/sum*100}%;background:${c}" title="${esc(k)}"></i>`).join('');
+  $('#pTitle').textContent=($('#pUnit').value?$('#pUnit').value+' · ':'')+'bills up to '+ds(R.cut)+', payments up to '+ds(R.asOn);
+  const tb=$('#supT tbody');
+  tb.innerHTML=S.length?S.map((s,i)=>`<tr class="click" data-s="${i}"><td>${esc(s.name)}</td><td class="n ${s.def?'red':''}">${num(s.rate)}</td><td class="n">${num(s.pur)}</td><td class="n">${num(s.ok)}</td><td class="n ${s.late?'warn':''}">${num(s.late)}</td><td class="n ${s.int?'red':''}">${num(s.int)}</td><td class="n">${num(s.unp)}</td><td class="n ${s.rev?'red':''}">${num(s.rev)}</td></tr>`).join('')
+    +`<tr style="font-weight:800"><td>Total</td><td></td><td class="n">${num(tot('pur'))}</td><td class="n">${num(tot('ok'))}</td><td class="n">${num(tot('late'))}</td><td class="n">${num(tot('int'))}</td><td class="n">${num(tot('unp'))}</td><td class="n">${num(tot('rev'))}</td></tr>`
+    :'<tr><td colspan="8" class="mute empty">No suppliers found.</td></tr>';
+  const fs=$('#fSup'),cur=fs.value;fs.innerHTML='<option value="">All suppliers</option>'+S.map(s=>`<option>${esc(s.name)}</option>`).join('');fs.value=S.some(s=>s.name===cur)?cur:'';
+  renderDetail();
+  $('#prevT tbody').innerHTML=R.preview.slice(0,200).map(p=>`<tr><td>${esc(p.sup)}</td><td>${ds(p.day)}</td><td>${esc(p.part)}</td><td class="n">${p.dr?num(p.dr):''}</td><td class="n">${p.cr?num(p.cr):''}</td><td class="n">${p.rate!=null?num(p.rate):''}</td><td class="${/ignored|skipped/.test(p.t)?'mute':''}">${esc(p.t)}</td></tr>`).join('');
+  $('#warns').innerHTML=R.warn.map(w=>`<li>${esc(w)}</li>`).join('');
+  $('#xl').disabled=$('#csv').disabled=!S.length;
+}
+function renderDetail(){
+  const R=st.res;if(!R)return;const fsup=$('#fSup').value,fst=$('#fSt').value;
+  const rows=R.bills.filter(b=>(!fsup||b.sup===fsup)&&(!fst||b.st===fst));const show=rows.slice(0,1000);
+  $('#detT tbody').innerHTML=show.length?show.map(b=>`<tr><td>${esc(b.sup)}</td><td>${ds(b.day)}</td><td>${esc(b.part)}</td><td class="n">${num(b.amt)}</td><td class="n">${num(b.portion)}</td><td>${b.pay!=null?ds(b.pay):'<span class="mute">unpaid</span>'}</td><td class="n">${b.days}</td><td class="n ${b.def?'red':''}">${num(b.rate)}</td><td class="n">${num(b.itc)}</td><td class="n">${b.idays||''}</td><td class="n">${b.int?num(b.int):''}</td><td class="${SL[b.st][1]}">${SL[b.st][0]}</td></tr>`).join(''):'<tr><td colspan="12" class="mute empty">Nothing matches these filters.</td></tr>';
+  $('#detNote').textContent=rows.length>1000?`Showing 1,000 of ${rows.length.toLocaleString('en-IN')} lines. The Excel report has all of them.`:'';
+}
+$('#supT').addEventListener('click',e=>{const tr=e.target.closest('tr[data-s]');if(!tr)return;$('#fSup').value=st.res.sups[+tr.dataset.s].name;$('#fSt').value='';renderDetail();$('#bills').scrollIntoView({behavior:'smooth'})});
+$('#fSup').onchange=$('#fSt').onchange=renderDetail;
+
+function run(){markFy();save();if(!st.rows.length)return;
+  if(!$('#asOn').value){let m=null;st.rows.forEach(r=>{if(r.day!=null&&(m==null||r.day>m))m=r.day});if(m!=null)$('#asOn').value=day2iso(m)}
+  try{st.res=compute();render();$('#msg').textContent=`${st.file}: ${st.res.sups.length} supplier(s), ${st.res.bills.length.toLocaleString('en-IN')} bill line(s).`}catch(e){console.error(e);$('#msg').textContent='Could not calculate: '+e.message}}
+['cut','asOn','rate','from','defRate','unpInt','supSheets'].forEach(id=>$('#'+id).addEventListener('change',run));
+$('#rates').addEventListener('input',()=>{clearTimeout(st.t);st.t=setTimeout(run,400)});
+['pUnit','pBy','pPeriod'].forEach(id=>$('#'+id).addEventListener('input',()=>{save();if(st.res)render()}));
+
+/* ---------- file input ---------- */
+async function loadFile(f){
+  if(typeof XLSX==='undefined'){$('#msg').textContent='The Excel reader is still loading. Try again in a moment.';return}
+  $('#msg').textContent='Reading '+f.name+' …';
+  try{const buf=await f.arrayBuffer();
+    st.wb=/\.csv$/i.test(f.name)?XLSX.read(new TextDecoder().decode(buf),{type:'string',raw:true}):XLSX.read(buf,{type:'array'});
+    st.file=f.name;$('#dropT').textContent=f.name;
+    $('#sheetSel').innerHTML='<option value="">All sheets</option>'+st.wb.SheetNames.map(n=>`<option>${esc(n)}</option>`).join('');
+    useWb();}catch(e){console.error(e);$('#msg').textContent='Could not read the file: '+e.message}
+}
+function useWb(){const p=parseWb(st.wb,$('#sheetSel').value);st.rows=p.rows;$('#asOn').value='';
+  if(!p.rows.length){$('#msg').textContent='No ledger rows found. Check that the file has Date and Debit/Credit columns.';$('#warns').innerHTML=p.warn.map(w=>`<li>${esc(w)}</li>`).join('');return}
+  run();if(p.warn.length)$('#warns').innerHTML+=p.warn.map(w=>`<li>${esc(w)}</li>`).join('')}
+$('#sheetSel').onchange=()=>st.wb&&useWb();
+const drop=$('#drop'),fi=$('#file');
+drop.onclick=()=>fi.click();drop.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();fi.click()}};
+fi.onchange=()=>fi.files[0]&&loadFile(fi.files[0]);
+drop.ondragover=e=>{e.preventDefault();drop.classList.add('on')};drop.ondragleave=()=>drop.classList.remove('on');
+drop.ondrop=e=>{e.preventDefault();drop.classList.remove('on');const f=e.dataTransfer.files[0];if(f)loadFile(f)};
+
+/* ---------- sample ---------- */
+const SAMPLE=[['Supplier Name','Date','Particulars','Debit (Rs)','Credit (Rs)','Tax Rate'],
+['Shree Ganesh Polymers','01/04/2023','Opening Balance','',250000,''],['Shree Ganesh Polymers','15/05/2023','Purchase Inv 112','',354000,'18%'],['Shree Ganesh Polymers','20/09/2023','Payment NEFT','',''],
+['Shree Ganesh Polymers','20/09/2023','Payment NEFT',300000,'',''],['Shree Ganesh Polymers','02/01/2024','Purchase Inv 240','',236000,'18%'],['Shree Ganesh Polymers','01/04/2024','Opening Balance','',540000,''],
+['Shree Ganesh Polymers','28/12/2024','Payment RTGS',400000,'',''],['Shree Ganesh Polymers','10/02/2025','Purchase Inv 388','',118000,'18%'],['Shree Ganesh Polymers','31/03/2025','Closing Balance',258000,'',''],
+['Shree Ganesh Polymers','15/06/2025','Payment NEFT',140000,'',''],
+['Mahavir Steel Traders','10/06/2024','Bill 45','',590000,'18%'],['Mahavir Steel Traders','05/08/2024','Payment',590000,'',''],['Mahavir Steel Traders','12/09/2024','Bill 61','',413000,'18%'],
+['Mahavir Steel Traders','20/04/2025','Payment',200000,'',''],
+['Kartar Packaging','01/04/2024','Opening Balance','',84000,''],['Kartar Packaging','18/07/2024','Bill K-19','',112000,''],['Kartar Packaging','30/09/2024','Payment',84000,'',''],['Kartar Packaging','14/01/2025','Payment',50000,'','']]
+.filter(r=>r.length===6);
+$('#sampleBtn').onclick=()=>{if(typeof XLSX==='undefined')return;const ws=XLSX.utils.aoa_to_sheet(SAMPLE);st.wb={SheetNames:['Ledger'],Sheets:{Ledger:ws}};st.file='Sample ledger';$('#dropT').textContent='Sample ledger (sample data)';
+  $('#sheetSel').innerHTML='<option value="">All sheets</option><option>Ledger</option>';$('#cut').value='2025-03-31';useWb()};
+
+/* ---------- downloads ---------- */
+let dl=null;window.claude?.use?.('downloads').then(d=>dl=d).catch(()=>{});
+async function saveFile(name,data){
+  try{if(dl){await dl.save({filename:name,data});$('#msg').textContent='Saved '+name;return}}
+  catch(e){$('#msg').textContent=e&&e.code==='declined'?'Download cancelled.':'Download failed: '+(e&&e.message||e);return}
+  const a=document.createElement('a');a.href=URL.createObjectURL(data instanceof Blob?data:new Blob([data]));a.download=name;document.body.appendChild(a);a.click();a.remove();
+  $('#msg').textContent='If nothing downloaded, open this page in claude.ai to save files.';
+}
+const fname=ext=>('180 days ITC'+($('#pUnit').value?' - '+$('#pUnit').value:'')).replace(/[^\p{L}\p{N} ._-]/gu,'').trim()+'.'+ext;
+$('#sampleDl').onclick=async()=>{if(typeof ExcelJS==='undefined')return;const wb=new ExcelJS.Workbook();const ws=wb.addWorksheet('Ledger');SAMPLE.forEach(r=>ws.addRow(r));ws.getRow(1).font={bold:true};for(let i=1;i<=6;i++)ws.getColumn(i).width=22;
+  await saveFile('180 days sample ledger.xlsx',new Blob([await wb.xlsx.writeBuffer()]))};
+$('#csv').onclick=()=>{const R=st.res;if(!R)return;const q=v=>{const s=String(v??'');return /[",\n]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s};
+  const L=[['Supplier','Bill date','Particulars','Bill amount','Portion','Paid on','Days','GST %','ITC','Interest days','Interest','Status'].join(',')];
+  R.bills.forEach(b=>L.push([b.sup,ds(b.day),b.part,r2(b.amt),r2(b.portion),b.pay!=null?ds(b.pay):'',b.days,r2(b.rate),r2(b.itc),b.idays||0,r2(b.int),SL[b.st][0]].map(q).join(',')));
+  saveFile(fname('csv'),'﻿'+L.join('\r\n'))};
+
+/* ---------- Excel report ---------- */
+$('#xl').onclick=async()=>{
+  const R=st.res;if(!R||typeof ExcelJS==='undefined')return;$('#msg').textContent='Building Excel …';
+  const wb=new ExcelJS.Workbook();wb.creator=$('#pBy').value||'';
+  const D=d=>d==null?null:new Date(d*DAY);const RED={color:{argb:'FFC00000'},bold:true};const HEAD={type:'pattern',pattern:'solid',fgColor:{argb:'FF0D7680'}};
+  const NF='#,##0.00',DF='dd/mm/yyyy';
+  const head=(ws,row)=>{row.eachCell(c=>{c.font={bold:true,color:{argb:'FFFFFFFF'}};c.fill=HEAD;c.alignment={wrapText:true,vertical:'middle'}});row.height=30};
+  const titles=(ws,t)=>{ws.addRow([t]).font={bold:true,size:14};
+    ws.addRow([`Unit: ${$('#pUnit').value||'-'}    Audit period: ${$('#pPeriod').value||'-'}    Prepared by: ${$('#pBy').value||'-'}`]);
+    ws.addRow([`Bills up to ${ds(R.cut)}; payments checked up to ${ds(R.asOn)}; interest ${R.irate}% p.a. from ${R.from==='inv'?'bill date':'day after 180 days'}; ITC = amount × GST% ÷ (100 + GST%)`]).font={italic:true,color:{argb:'FF555555'}};ws.addRow([])};
+  // Summary
+  const sm=wb.addWorksheet('Summary');titles(sm,'Rule 37 / Section 50 - 180 days ITC summary');
+  head(sm,sm.addRow(['Supplier','GST % used','Rate source','Purchases examined','Paid within 180 days','Paid after 180 days','ITC on late payment','Interest','Unpaid > 180 days','ITC reversal','Unpaid, not yet due']));
+  const s0=sm.rowCount+1;
+  R.sups.forEach(s=>{const r=sm.addRow([s.name,r2(s.rate),s.src,r2(s.pur),r2(s.ok),r2(s.late),r2(s.lateItc),r2(s.int),r2(s.unp),r2(s.rev),r2(s.nd)]);if(s.def)r.getCell(2).font=RED});
+  const s1=sm.rowCount;const tr=sm.addRow(['Total','','']);['D','E','F','G','H','I','J','K'].forEach(c=>tr.getCell(c).value={formula:`SUM(${c}${s0}:${c}${s1})`});tr.font={bold:true};
+  [34,10,14,16,16,16,16,16,16,16,16].forEach((w,i)=>sm.getColumn(i+1).width=w);for(let c=4;c<=11;c++)sm.getColumn(c).numFmt=NF;sm.views=[{state:'frozen',ySplit:5}];
+  // Detail
+  const dt=wb.addWorksheet('Bill-wise detail');titles(dt,'Bill-wise payment allocation (FIFO)');
+  head(dt,dt.addRow(['Supplier','Bill date','Particulars','Bill amount','Portion','Paid on','Payment reference','Days taken','GST %','ITC on portion','Interest days','Interest','Status']));
+  const d0=dt.rowCount+1;
+  R.bills.forEach(b=>{const n=dt.rowCount+1;const r=dt.addRow([b.sup,D(b.day),b.part,r2(b.amt),r2(b.portion),D(b.pay),b.ref,b.days,r2(b.rate),{formula:`ROUND(E${n}*I${n}/(100+I${n}),2)`,result:r2(b.itc)},b.idays||0,{formula:`ROUND(J${n}*${R.irate}/100*K${n}/365,2)`,result:r2(b.int)},SL[b.st][0]]);
+    if(b.def)r.getCell(9).font=RED;if(b.st==='rev'||b.st==='late')r.getCell(13).font=b.st==='rev'?RED:{color:{argb:'FFA45A00'},bold:true}});
+  const d1=dt.rowCount;const t2=dt.addRow(['Total']);['E','J','L'].forEach(c=>t2.getCell(c).value={formula:`SUM(${c}${d0}:${c}${d1})`});t2.font={bold:true};
+  [30,12,26,15,15,12,22,10,8,15,10,14,30].forEach((w,i)=>dt.getColumn(i+1).width=w);
+  [4,5,10,12].forEach(c=>dt.getColumn(c).numFmt=NF);[2,6].forEach(c=>dt.getColumn(c).numFmt=DF);dt.views=[{state:'frozen',ySplit:5}];dt.autoFilter={from:{row:5,column:1},to:{row:5,column:13}};
+  // Supplier sheets
+  const mode=$('#supSheets').value,used=new Set(['summary','bill-wise detail']);
+  if(mode!=='none')for(const s of R.sups){
+    if(mode==='flag'&&!s.flag)continue;
+    let nm=s.name.replace(/[\[\]:*?\/\\]/g,' ').trim().slice(0,28)||'Supplier',base=nm,i=2;while(used.has(nm.toLowerCase()))nm=base.slice(0,25)+' '+(i++);used.add(nm.toLowerCase());
+    const ws=wb.addWorksheet(nm);titles(ws,s.name+' - 180 days');
+    ws.addRow(['A. Ledger: cumulative purchases vs cumulative payments']).font={bold:true};
+    head(ws,ws.addRow(['Date','Particulars','Purchase (Cr)','Payment (Dr)','Cumulative purchases','Cumulative payments','Balance payable']));
+    const a0=ws.rowCount+1;
+    s.items.forEach((x,j)=>{const n=ws.rowCount+1;ws.addRow([D(x.day),x.part,x.pay?null:r2(x.amt),x.pay?r2(x.amt):null,{formula:j?`E${n-1}+N(C${n})`:`N(C${n})`},{formula:j?`F${n-1}+N(D${n})`:`N(D${n})`},{formula:`E${n}-F${n}`}])});
+    ws.addRow([]);ws.addRow(['B. Payment-wise portions, delay and interest'+(s.def?'  (GST rate not found - default used)':'')]).font=s.def?RED:{bold:true};
+    head(ws,ws.addRow(['Bill date','Particulars','Bill amount','Portion','Paid on','Days taken','Delay beyond 180','GST %','ITC on portion','Interest days','Interest','Status']));
+    const b0=ws.rowCount+1;
+    R.bills.filter(b=>b.sup===s.name).forEach(b=>{const n=ws.rowCount+1;const r=ws.addRow([D(b.day),b.part,r2(b.amt),r2(b.portion),D(b.pay),b.days,Math.max(b.days-180,0),r2(b.rate),{formula:`ROUND(D${n}*H${n}/(100+H${n}),2)`,result:r2(b.itc)},b.idays||0,{formula:`ROUND(I${n}*${R.irate}/100*J${n}/365,2)`,result:r2(b.int)},SL[b.st][0]]);
+      if(b.def)r.getCell(8).font=RED;if(b.st==='rev')r.getCell(12).font=RED});
+    const b1=ws.rowCount;const t=ws.addRow(['Total']);['D','I','K'].forEach(c=>t.getCell(c).value={formula:`SUM(${c}${b0}:${c}${b1})`});t.font={bold:true};
+    ws.addRow(['ITC to reverse (unpaid > 180 days)','','','','','','','',r2(s.rev)]).font=RED;
+    [12,28,15,15,16,16,16,8,15,10,14,30].forEach((w,i)=>ws.getColumn(i+1).width=w);
+    for(let r=a0;r<=ws.rowCount;r++){const row=ws.getRow(r);[1,5].forEach(c=>{if(row.getCell(c).value instanceof Date)row.getCell(c).numFmt=DF});[3,4,5,6,7,9,11].forEach(c=>{const v=row.getCell(c).value;if(typeof v==='number'||v&&v.formula)row.getCell(c).numFmt=NF})}
+    for(let r=b0;r<=b1;r++){const row=ws.getRow(r);[6,7,10].forEach(c=>row.getCell(c).numFmt='0')}
+  }
+  try{await saveFile(fname('xlsx'),new Blob([await wb.xlsx.writeBuffer()]))}catch(e){console.error(e);$('#msg').textContent='Excel build failed: '+e.message}
+};
+markFy();
+}
+</script>
+</body>
+</html>
